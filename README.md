@@ -170,9 +170,9 @@ ansible-vault edit group_vars/keycloak/vault.yaml
 ansible-vault rekey group_vars/all/vault.yaml group_vars/keycloak/vault.yaml
 ```
 
-### 3. Privilege Escalation Pcorp.example.comcorp.example.com
+### 3. Privilege Escalation Password
 
-The playbook requires `sudo` privileges on remote hosts. Create a `devops_becomecorp.example.com` file:corp.example.comcorp.example.comcorp.example.comcorp.example.com
+The playbook requires `sudo` privileges on remote hosts. Create a `devops_become_password` file:
 
 ```bash
 echo "your_sudo_password" > devops_become_password
@@ -226,10 +226,64 @@ Before execution, verify all the following are complete:
 - [ ] `devops_become_password` file created and set with appropriate permissions
 - [ ] Vault files created from the `*.example` templates, filled in, and encrypted; `.vault_pass` created (see [Secrets (Ansible Vault)](#2-secrets-ansible-vault))
 - [ ] `group_vars/keycloak/main.yaml`, `group_vars/database/main.yaml`, and `group_vars/load_balancer/main.yaml` customized for your environment
-- [ ] Certificates `keycloak.corp.example.com.crt` and `keycloak.corp.example.com.key` under the `files/` directory (filenames must match `keycloak_public_hostname`). The subject and SANs below match the provided `files/ssl.conf`; adjust them for your environment. Example for generating a self-signed certificate:
+- [ ] Certificates `keycloak.corp.example.com.crt` and `keycloak.corp.example.com.key` under the `files/` directory (filenames must match `keycloak_public_hostname`). The subject and SANs are driven by the provided [`files/ssl.conf`](./files/ssl.conf); adjust them for your environment:
+
+   ```ini
+   [req]
+   distinguished_name = req_distinguished_name
+   req_extensions = req_ext
+   prompt = no
+
+   [req_distinguished_name]
+   C = BR
+   ST = SP
+   L = Santo Antonio de Posse
+   O = Starscream
+   OU = IT
+   CN = keycloak.corp.example.com
+
+   [req_ext]
+   subjectAltName = @alt_names
+
+   [alt_names]
+   IP.1 = 192.168.122.10
+   DNS.1 = keycloak.corp.example.com
+   DNS.2 = keycloak
+   DNS.3 = www.keycloak.corp.example.com
    ```
-   openssl req -x509 -newkey rsa:4096 -sha256 -days 365 -noenc -keyout keycloak.corp.example.com.key -out keycloak.corp.example.com.crt -subj "/C=BR/ST=SP/L=Santo Antonio de Posse/O=Starscream/OU=IT/CN=keycloak.corp.example.com" -addext "subjectAltName=IP:192.168.122.10,DNS:keycloak.corp.example.com,DNS:keycloak,DNS:www.keycloak.corp.example.com"
+
+   What each part does:
+
+   | Section | Purpose |
+   | :--- | :--- |
+   | `[req]` | Enables `prompt = no` (non-interactive) and wires in the DN and extension sections. |
+   | `[req_distinguished_name]` | The certificate subject — `CN` must be the public hostname (`keycloak.corp.example.com`). |
+   | `[req_ext]` | References the SAN list; required so modern clients/browsers accept the cert. |
+   | `[alt_names]` | The Subject Alternative Names. `IP.1` is the load balancer IP; `DNS.1`–`DNS.3` cover the FQDN, short name, and `www` alias. |
+
+   To adapt it to your own environment, change:
+   - `CN` and `DNS.1` → your public hostname (keep in sync with `keycloak_public_hostname`)
+   - `IP.1` → your load balancer's IP (the `httpd` host)
+   - `C`/`ST`/`L`/`O`/`OU` → your organization details
+   - Add more `DNS.n`/`IP.n` lines if you need extra SANs
+
+   **Option A — self-signed certificate** (ready to use directly in the lab):
+
+   ```bash
+   openssl req -x509 -newkey rsa:4096 -sha256 -days 365 -noenc \
+     -keyout keycloak.corp.example.com.key -out keycloak.corp.example.com.crt \
+     -config files/ssl.conf -extensions req_ext
    ```
+
+   **Option B — certificate signing request (CSR)** (to be signed by your own CA):
+
+   ```bash
+   openssl req -new -newkey rsa:4096 -sha256 -noenc \
+     -keyout keycloak.corp.example.com.key -out keycloak.corp.example.com.csr \
+     -config files/ssl.conf
+   ```
+
+   Submit the generated `.csr` to your CA; place the issued certificate at `keycloak.corp.example.com.crt`.
 - [ ] SSH connectivity verified with `ansible all -i inventory -m ping`
 
 ### Execution
