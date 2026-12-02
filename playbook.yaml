@@ -1,12 +1,16 @@
 ---
 - name: Import pre-setup playbook
   ansible.builtin.import_playbook: playbooks/pre-setup.yaml
+  tags: [pre_setup]
 
 - name: Import postgresql playbook
   ansible.builtin.import_playbook: playbooks/postgresql.yaml
+  tags: [database]
 
 - name: Import RHBK playbook
   ansible.builtin.import_playbook: playbooks/rhbk.yaml
+  tags: [rhbk]
 
 - name: Import HTTPD playbook
   ansible.builtin.import_playbook: playbooks/httpd.yaml
+  tags: [webserver]
