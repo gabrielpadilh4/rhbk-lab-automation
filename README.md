@@ -65,6 +65,23 @@ The playbook uses the following collections (automatically pulled from requireme
 - `redhat.rhbk` (v3.0.2) - Red Hat Build of Keycloak deployment
 - `community.postgresql` (v5.1.0) - PostgreSQL database management
 
+The `redhat.rhbk` and `redhat.rhel_system_roles` collections are published on Red Hat
+**Automation Hub**, which requires authentication. `ansible.cfg` already defines the
+`automation_hub` galaxy server; provide its API token via the
+`ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN` environment variable (the server name in
+the variable matches the `[galaxy_server.automation_hub]` section).
+
+Grab your token from the
+[Automation Hub token page](https://console.redhat.com/ansible/automation-hub/token),
+then export it:
+
+```bash
+export ANSIBLE_GALAXY_SERVER_AUTOMATION_HUB_TOKEN='your-automation-hub-token'
+```
+
+> Tokens are short-lived — regenerate and re-export if `ansible-galaxy` returns a
+> `401 Unauthorized`.
+
 Install collections by running:
 
 ```bash
@@ -150,11 +167,11 @@ The `group_vars/*/main.yaml` files reference these with `"{{ vault_... }}"`, so 
 cp group_vars/all/vault.yaml.example group_vars/all/vault.yaml
 cp group_vars/keycloak/vault.yaml.example group_vars/keycloak/vault.yaml
 
-# 2. Encrypt them
-ansible-vault encrypt group_vars/all/vault.yaml group_vars/keycloak/vault.yaml
-
-# 3. Store the vault password so ansible.cfg can read it
+# 2. Store the vault password so ansible.cfg can read it
 echo 'your-vault-password' > .vault_pass && chmod 600 .vault_pass
+
+# 3. Encrypt them (uses .vault_pass via ansible.cfg, so no prompt)
+ansible-vault encrypt group_vars/all/vault.yaml group_vars/keycloak/vault.yaml
 ```
 
 Ansible reads the password from `.vault_pass` via `vault_password_file` in `ansible.cfg`, so no `--ask-vault-pass` flag is needed.
@@ -189,6 +206,15 @@ The `ansible-navigator.yml` file configures the execution environment:
 - **Execution Environment:** `registry.redhat.io/ansible-automation-platform-25/ansible-dev-tools-rhel8:latest`
 - **Pull Policy:** `missing` (pulls image only if not present locally)
 
+The execution environment is hosted on `registry.redhat.io`, which requires
+authentication. Log in with your Red Hat account (or a
+[registry service account](https://access.redhat.com/terms-based-registry/)) before
+pulling or running:
+
+```bash
+podman login registry.redhat.io
+```
+
 For offline execution, you may need to pre-pull the image:
 
 ```bash
@@ -207,14 +233,55 @@ default layout.
 
 ### 6. SSH Configuration
 
-Ensure SSH access to all hosts with the `devops` user:
+Ansible connects to every managed host as the `devops` user (set by `remote_user`
+in `ansible.cfg`). Before the first run, make sure that user can log in over SSH
+**and** escalate privileges without being prompted.
+
+#### Copy your SSH key to each host
+
+Generate a key pair if you don't already have one, then push your public key to the
+`devops` account on every target host with `ssh-copy-id` so Ansible authenticates by
+key instead of password:
 
 ```bash
-# Test SSH connectivity
-ansible all -i inventory -m ping
+# Generate a key pair (skip if you already have ~/.ssh/id_ed25519)
+ssh-keygen -t ed25519
+
+# Copy the public key to the devops user on each host
+ssh-copy-id devops@192.168.122.10   # httpd
+ssh-copy-id devops@192.168.122.11   # keycloak01
+ssh-copy-id devops@192.168.122.12   # keycloak02
+ssh-copy-id devops@192.168.122.13   # postgresql
 ```
 
-If using SSH keys instead of passwords, configure them in the inventory or `~/.ssh/config`.
+> Swap in your own IPs/hostnames from the [inventory](#1-inventory--host-addressing)
+> if you changed the defaults.
+
+#### Passwordless sudo
+
+The playbook escalates to `root` via `sudo`. For a fully hands-off run, give the
+`devops` user passwordless (`NOPASSWD`) sudo on each host by dropping a sudoers file:
+
+```bash
+# Run on each managed host (as root)
+echo 'devops ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/devops
+chmod 0440 /etc/sudoers.d/devops
+visudo -cf /etc/sudoers.d/devops   # validate syntax
+```
+
+The `pre-setup.yaml` playbook also lays down this exact sudoers entry, so on
+subsequent runs it is enforced automatically — but the **first** run still needs sudo
+access to get there. If you prefer not to pre-configure `NOPASSWD`, supply the sudo
+password instead via the `devops_become_password` file (see
+[Privilege Escalation Password](#3-privilege-escalation-password)).
+
+#### Verify connectivity
+
+```bash
+# Confirms both SSH login and privilege escalation work
+ansible all -i inventory -m ping
+ansible all -i inventory -m command -a "id" --become
+```
 
 ## Running the Playbook
 
@@ -270,7 +337,7 @@ Before execution, verify all the following are complete:
    **Option A — self-signed certificate** (ready to use directly in the lab):
 
    ```bash
-   openssl req -x509 -newkey rsa:4096 -sha256 -days 365 -noenc \
+   openssl req -x509 -newkey rsa:4096 -sha256 -days 365 -nodes \
      -keyout keycloak.corp.example.com.key -out keycloak.corp.example.com.crt \
      -config files/ssl.conf -extensions req_ext
    ```
@@ -278,12 +345,16 @@ Before execution, verify all the following are complete:
    **Option B — certificate signing request (CSR)** (to be signed by your own CA):
 
    ```bash
-   openssl req -new -newkey rsa:4096 -sha256 -noenc \
+   openssl req -new -newkey rsa:4096 -sha256 -nodes \
      -keyout keycloak.corp.example.com.key -out keycloak.corp.example.com.csr \
      -config files/ssl.conf
    ```
 
    Submit the generated `.csr` to your CA; place the issued certificate at `keycloak.corp.example.com.crt`.
+
+   > `-nodes` leaves the private key unencrypted (no passphrase), which is what the
+   > playbook expects. On OpenSSL 3.0+ it is a deprecated alias for `-noenc`; use
+   > `-nodes` for compatibility with older OpenSSL releases.
 - [ ] SSH connectivity verified with `ansible all -i inventory -m ping`
 
 ### Execution

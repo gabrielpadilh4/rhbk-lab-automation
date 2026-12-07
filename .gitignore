@@ -3,8 +3,9 @@
 group_vars/*/vault.yaml
 devops_become_password
 
-# Local TLS material
-files/
+# Local TLS material (generated certs/keys) — keep the ssl.conf template
+files/*
+!files/ssl.conf
 
 # Ansible / navigator artifacts
 ansible-navigator.log
