@@ -8,6 +8,8 @@ rhbk_proxy_headers: xforwarded
 rhbk_hostname: "https://keycloak.corp.example.com"
 rhbk_hostname_strict: false
 
+rhbk_metrics_enabled: true
+
 rhbk_log: console,file
 rhbk_log_level: info,org.keycloak.federation:TRACE
 
