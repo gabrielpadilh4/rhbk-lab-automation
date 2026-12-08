@@ -11,7 +11,7 @@ rhbk_hostname_strict: false
 rhbk_metrics_enabled: true
 
 rhbk_log: console,file
-rhbk_log_level: info,org.keycloak.federation:TRACE
+rhbk_log_level: info
 
 rhbk_additional_env_vars:
   - key: JAVA_OPTS_APPEND
