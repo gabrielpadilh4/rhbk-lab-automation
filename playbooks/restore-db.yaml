@@ -1,0 +1,78 @@
+---
+- name: Restore the Keycloak PostgreSQL database
+  hosts: database
+  vars:
+    postgresql_restore_file: ""
+  tasks:
+    - name: Fail when no backup file was provided
+      ansible.builtin.assert:
+        that:
+          - postgresql_restore_file | length > 0
+        fail_msg: >-
+          Set 'postgresql_restore_file' to the path of the dump to restore
+          (on the database host), e.g. -e postgresql_restore_file=/path/to/dump.sql.gz
+
+    - name: Check the backup file exists
+      ansible.builtin.stat:
+        path: "{{ postgresql_restore_file }}"
+      register: backup_stat
+
+    - name: Fail when the backup file is missing
+      ansible.builtin.assert:
+        that:
+          - backup_stat.stat.exists
+        fail_msg: "Backup file '{{ postgresql_restore_file }}' not found on {{ inventory_hostname }}."
+
+    - name: Terminate active connections to "{{ db_name }}"
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        query: >-
+          SELECT pg_terminate_backend(pid)
+          FROM pg_stat_activity
+          WHERE datname = %(db)s AND pid <> pg_backend_pid();
+        named_args:
+          db: "{{ db_name }}"
+      become: true
+      become_user: postgres
+
+    - name: Drop the "{{ db_name }}" database
+      community.postgresql.postgresql_db:
+        name: "{{ db_name }}"
+        state: absent
+      become: true
+      become_user: postgres
+
+    - name: Recreate the "{{ db_name }}" database
+      community.postgresql.postgresql_db:
+        name: "{{ db_name }}"
+        state: present
+      become: true
+      become_user: postgres
+
+    - name: Ensure the Keycloak role exists
+      community.postgresql.postgresql_user:
+        login_db: "{{ db_name }}"
+        name: "{{ db_user }}"
+        password: "{{ db_password }}"
+        state: present
+      become: true
+      become_user: postgres
+      no_log: true
+
+    - name: Restore the "{{ db_name }}" database from the dump
+      community.postgresql.postgresql_db:
+        name: "{{ db_name }}"
+        state: restore
+        target: "{{ postgresql_restore_file }}"
+      become: true
+      become_user: postgres
+
+    - name: Grant all privileges to Keycloak user
+      community.postgresql.postgresql_privs:
+        login_db: "{{ db_name }}"
+        objs: public
+        privs: ALL
+        type: schema
+        role: "{{ db_user }}"
+      become: true
+      become_user: postgres

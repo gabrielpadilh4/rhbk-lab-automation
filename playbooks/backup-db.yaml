@@ -1,0 +1,27 @@
+---
+- name: Back up the Keycloak PostgreSQL database
+  hosts: database
+  vars:
+    postgresql_backup_file: >-
+      {{ postgresql['backup_directory'] }}/{{ db_name }}-{{ ansible_date_time.iso8601_basic_short }}.sql.gz
+  tasks:
+    - name: Ensure the backup directory exists
+      ansible.builtin.file:
+        path: "{{ postgresql['backup_directory'] }}"
+        state: directory
+        owner: postgres
+        group: postgres
+        mode: "0750"
+      become: true
+
+    - name: Dump the "{{ db_name }}" database
+      community.postgresql.postgresql_db:
+        name: "{{ db_name }}"
+        state: dump
+        target: "{{ postgresql_backup_file }}"
+      become: true
+      become_user: postgres
+
+    - name: Report the backup location
+      ansible.builtin.debug:
+        msg: "Backup of '{{ db_name }}' written to {{ postgresql_backup_file }} on {{ inventory_hostname }}"

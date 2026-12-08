@@ -7,6 +7,7 @@ postgresql:
   systemd_service: postgresql
   firewall_port: 5432
   init_command: "/usr/bin/postgresql-setup --initdb"
+  backup_directory: /var/lib/pgsql/backups
 
 
 db_name: keycloak

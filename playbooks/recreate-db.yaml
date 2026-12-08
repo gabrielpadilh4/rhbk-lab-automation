@@ -1,0 +1,49 @@
+---
+- name: Recreate the Keycloak PostgreSQL database
+  hosts: database
+  tasks:
+    - name: Terminate active connections to "{{ db_name }}"
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        query: >-
+          SELECT pg_terminate_backend(pid)
+          FROM pg_stat_activity
+          WHERE datname = %(db)s AND pid <> pg_backend_pid();
+        named_args:
+          db: "{{ db_name }}"
+      become: true
+      become_user: postgres
+
+    - name: Drop the "{{ db_name }}" database
+      community.postgresql.postgresql_db:
+        name: "{{ db_name }}"
+        state: absent
+      become: true
+      become_user: postgres
+
+    - name: Recreate the "{{ db_name }}" database
+      community.postgresql.postgresql_db:
+        name: "{{ db_name }}"
+        state: present
+      become: true
+      become_user: postgres
+
+    - name: Recreate postgresql user for Keycloak
+      community.postgresql.postgresql_user:
+        login_db: "{{ db_name }}"
+        name: "{{ db_user }}"
+        password: "{{ db_password }}"
+        state: present
+      become: true
+      become_user: postgres
+      no_log: true
+
+    - name: Grant all privileges to Keycloak user
+      community.postgresql.postgresql_privs:
+        login_db: "{{ db_name }}"
+        objs: public
+        privs: ALL
+        type: schema
+        role: "{{ db_user }}"
+      become: true
+      become_user: postgres
